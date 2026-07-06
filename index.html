@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Daily Audit v2.0 | Personal OS</title>
+    
+    <!-- PWA Manifest -->
+    <link rel="manifest" href='data:application/json,{"name":"Daily Audit","short_name":"Audit","start_url":".","display":"standalone","background_color":"#0f172a","theme_color":"#10b981","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/3048/3048127.png","sizes":"512x512","type":"image/png"}]}'>
+    <meta name="theme-color" content="#0f172a">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --accent: #10b981;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --danger: #ef4444;
+            --warning: #f59e0b;
+            --blue: #3b82f6;
+        }
+
+        [data-theme="light"] {
+            --bg: #f1f5f9;
+            --card: #ffffff;
+            --text: #1e293b;
+            --muted: #64748b;
+        }
+
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { margin: 0; background: var(--bg); color: var(--text); transition: background 0.3s; padding-bottom: 90px; }
+        
+        .container { padding: 16px; max-width: 500px; margin: auto; }
+        .card { background: var(--card); padding: 16px; border-radius: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); margin-bottom: 16px; border: 1px solid rgba(255,255,255,0.05); }
+        
+        .header-flex { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 15px; }
+        .score-box { text-align: center; background: linear-gradient(135deg, var(--accent), #059669); color: white; padding: 10px; border-radius: 12px; min-width: 80px; }
+        
+        .progress-container { height: 8px; background: #334155; border-radius: 4px; margin: 10px 0; overflow: hidden; }
+        .progress-fill { height: 100%; background: var(--accent); transition: width 0.5s ease; }
+
+        /* Navigation */
+        .nav-bar { position: fixed; bottom: 0; left: 0; right: 0; background: var(--card); display: flex; justify-content: space-around; padding: 12px 5px; border-top: 1px solid rgba(148, 163, 184, 0.1); z-index: 100; backdrop-filter: blur(10px); }
+        .nav-btn { background: none; border: none; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 10px; cursor: pointer; }
+        .nav-btn.active { color: var(--accent); font-weight: bold; }
+        .nav-btn i { font-size: 20px; }
+
+        /* List Items */
+        .item-row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid rgba(148, 163, 184, 0.1); }
+        .item-row:last-child { border: none; }
+        
+        /* Toggle Switch */
+        .switch { position: relative; display: inline-block; width: 40px; height: 20px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #334155; transition: .4s; border-radius: 20px; }
+        .slider:before { position: absolute; content: ""; height: 14px; width: 14px; left: 3px; bottom: 3px; background-color: white; transition: .4s; border-radius: 50%; }
+        input:checked + .slider { background-color: var(--accent); }
+        input:checked + .slider:before { transform: translateX(20px); }
+
+        /* Forms */
+        input, select, textarea { width: 100%; padding: 12px; margin: 8px 0; border-radius: 10px; border: 1px solid #334155; background: var(--bg); color: var(--text); font-size: 16px; }
+        .btn { padding: 12px; border-radius: 12px; border: none; font-weight: bold; cursor: pointer; width: 100%; margin-top: 10px; transition: 0.2s; }
+        .btn-primary { background: var(--accent); color: white; }
+        .btn-ghost { background: transparent; color: var(--muted); border: 1px solid #334155; }
+        .btn-warning { background: var(--warning); color: white; }
+
+        /* Modals */
+        #modalOverlay { position: fixed; top:0; left:0; width:100%; height:100%; background: rgba(0,0,0,0.85); display:none; justify-content: center; align-items: flex-end; z-index: 1000; }
+        .modal { background: var(--card); width: 100%; max-height: 90vh; border-radius: 24px 24px 0 0; padding: 24px; overflow-y: auto; }
+        
+        /* Alert Overlay (Reminders) */
+        #reminderAlert { position: fixed; top: 20px; left: 20px; right: 20px; background: var(--accent); color: white; padding: 20px; border-radius: 16px; z-index: 2000; display: none; box-shadow: 0 10px 25px rgba(0,0,0,0.5); animation: slideDown 0.4s ease; }
+        @keyframes slideDown { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+
+        .hidden { display: none !important; }
+        .tag { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: #334155; margin-right: 4px; }
+        .small { font-size: 12px; color: var(--muted); }
+    </style>
+</head>
+<body data-theme="dark">
+
+<div id="reminderAlert">
+    <h3 id="alertTitle" style="margin:0">Reminder!</h3>
+    <p id="alertTime" class="small" style="color: white; opacity: 0.8;"></p>
+    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 15px;">
+        <button class="btn" style="background: white; color: var(--accent); margin:0;" onclick="dismissReminder()">Dismiss</button>
+        <select id="snoozeTime" class="btn" style="background: rgba(255,255,255,0.2); color: white; border: none; margin:0;" onchange="snoozeReminder(this.value)">
+            <option value="">Snooze</option>
+            <option value="10">10 Mins</option>
+            <option value="30">30 Mins</option>
+            <option value="60">1 Hour</option>
+        </select>
+    </div>
+</div>
+
+<div class="container">
+    
+    <!-- 1. DASHBOARD -->
+    <div id="view-dashboard" class="view">
+        <div class="header-flex">
+            <div>
+                <h2 id="dispDate">Today</h2>
+                <div class="small" id="dispQuote">"Controlled day chahiye."</div>
+            </div>
+            <div class="score-box">
+                <div class="small">Score</div>
+                <div id="dispScore" style="font-size: 20px; font-weight: bold;">0</div>
+            </div>
+        </div>
+
+        <div class="card" style="border-left: 4px solid var(--accent);">
+            <h3>Active Task 🔥</h3>
+            <div id="activeTask">Hokey hoyni? Shuru koro!</div>
+        </div>
+
+        <div class="card">
+            <h3>Mission Progress</h3>
+            <div id="missionProgress"></div>
+        </div>
+    </div>
+
+    <!-- 2. TASKS -->
+    <div id="view-tasks" class="view hidden">
+        <div class="header-flex">
+            <h3>Daily Tasks</h3>
+            <button class="btn-primary btn" style="width:auto; padding: 8px 15px;" onclick="openTaskModal()">+ Add</button>
+        </div>
+        <div class="card" style="padding: 10px;">
+            <select onchange="applyTemplate(this.value)" style="margin:0; border:none; background:transparent;">
+                <option value="">Apply Routine Template...</option>
+                <option value="noJob">No Job Day</option>
+                <option value="examNear">Exam Near</option>
+            </select>
+        </div>
+        <div id="taskList"></div>
+    </div>
+
+    <!-- 3. REMINDER MANAGER (v2.0 New) -->
+    <div id="view-reminders" class="view hidden">
+        <div class="header-flex">
+            <h3>Reminders</h3>
+            <button class="btn-primary btn" style="width:auto; padding: 8px 15px;" onclick="openReminderModal()">+ New</button>
+        </div>
+
+        <button id="notifyBtn" class="btn btn-ghost" onclick="requestNotifPermission()" style="margin-bottom:15px;">Enable Phone Notifications</button>
+
+        <div id="missedRemindersArea" class="hidden">
+            <h4 style="color: var(--danger);">Missed Reminders ⚠️</h4>
+            <div id="missedList" class="card" style="border: 1px solid var(--danger);"></div>
+        </div>
+
+        <h4>Active Reminders</h4>
+        <div id="reminderList"></div>
+    </div>
+
+    <!-- 4. TRACKERS -->
+    <div id="view-trackers" class="view hidden">
+        <div class="card">
+            <h3>Job Search</h3>
+            <div id="jobList"></div>
+            <button class="btn btn-ghost" onclick="openJobModal()">+ Log Job App</button>
+        </div>
+        <div class="card">
+            <h3>Business (Kulhad)</h3>
+            <div id="bizList"></div>
+            <button class="btn btn-ghost" onclick="openBizModal()">+ Log Market Visit</button>
+        </div>
+        <div class="card">
+            <h3>Finance Goals</h3>
+            <div class="header-flex">
+                <span>🏠 Ghar: <b id="fGhar">₹0</b></span>
+                <span>🏍️ Bike: <b id="fBike">₹0</b></span>
+            </div>
+            <button class="btn btn-ghost" onclick="openFinanceModal()">+ Add Entry</button>
+        </div>
+    </div>
+
+    <!-- 5. REVIEW & SETTINGS -->
+    <div id="view-review" class="view hidden">
+        <div class="card">
+            <h3>Nightly Review 🌙</h3>
+            <input type="number" id="revStudy" placeholder="Study Hours?">
+            <select id="revSmoke"><option>Clean Day</option><option>Controlled</option><option>Failed</option></select>
+            <textarea id="revNext" placeholder="Tomorrow's Top 3"></textarea>
+            <button class="btn btn-primary" onclick="submitReview()">Save Review</button>
+        </div>
+        <div class="card">
+            <h3>Settings</h3>
+            <button class="btn btn-ghost" onclick="exportJSON()">Export JSON Backup</button>
+            <button class="btn btn-ghost" style="color: var(--danger);" onclick="resetData()">Reset All Data</button>
+        </div>
+    </div>
+
+</div>
+
+<!-- Nav Bar -->
+<nav class="nav-bar">
+    <button class="nav-btn active" onclick="switchView('dashboard', this)"><i>🏠</i>Home</button>
+    <button class="nav-btn" onclick="switchView('tasks', this)"><i>✅</i>Tasks</button>
+    <button class="nav-btn" onclick="switchView('reminders', this)"><i>🔔</i>Reminders</button>
+    <button class="nav-btn" onclick="switchView('trackers', this)"><i>📊</i>Track</button>
+    <button class="nav-btn" onclick="switchView('review', this)"><i>📝</i>Review</button>
+</nav>
+
+<!-- Modal -->
+<div id="modalOverlay" onclick="closeModal()">
+    <div class="modal" id="modalContent" onclick="event.stopPropagation()"></div>
+</div>
+
+<script>
+    // --- DATABASE ---
+    let db = JSON.parse(localStorage.getItem('auditDB_v2')) || {
+        tasks: [],
+        reminders: [],
+        jobs: [],
+        biz: [],
+        finance: [],
+        reviews: [],
+        missed: [],
+        streak: 0,
+        missions: ["Panchayat Exam Prep", "Job Search", "Kulhad Business", "Health/Addiction", "Pakka Ghar Fund"]
+    };
+
+    function save() { 
+        localStorage.setItem('auditDB_v2', JSON.stringify(db)); 
+        updateDashboard(); 
+        renderReminders();
+    }
+
+    // --- NAVIGATION ---
+    function switchView(view, btn) {
+        document.querySelectorAll('.view').forEach(v => v.classList.add('hidden'));
+        document.getElementById('view-' + view).classList.remove('hidden');
+        document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+        if(btn) btn.classList.add('active');
+        if(view === 'tasks') renderTasks();
+        if(view === 'trackers') renderTrackers();
+        if(view === 'reminders') renderReminders();
+    }
+
+    // --- REMINDER ENGINE (v2.0) ---
+    let activeAlertId = null;
+
+    function checkReminders() {
+        const now = new Date();
+        const currentTime = now.getHours().toString().padStart(2, '0') + ":" + now.getMinutes().toString().padStart(2, '0');
+        const today = now.toLocaleDateString();
+
+        db.reminders.forEach(r => {
+            if (!r.isActive) return;
+
+            // Trigger Logic
+            if (r.time === currentTime && r.lastTriggeredDate !== today + currentTime) {
+                triggerReminder(r);
+                r.lastTriggeredDate = today + currentTime; 
+                save();
+            }
+
+            // Missed Logic (If time has passed and not triggered today)
+            if (r.time < currentTime && r.lastTriggeredDate !== today + r.time && r.repeat === 'Daily') {
+                db.missed.push({ title: r.title, time: r.time, date: today });
+                r.lastTriggeredDate = today + r.time;
+                save();
+            }
+        });
+    }
+
+    function triggerReminder(r) {
+        activeAlertId = r.id;
+        document.getElementById('alertTitle').innerText = r.title;
+        document.getElementById('alertTime').innerText = `Scheduled for ${r.time}`;
+        document.getElementById('reminderAlert').style.display = 'block';
+
+        // Sound / Vibration
+        if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+        
+        // Browser Notification
+        if (Notification.permission === "granted") {
+            new Notification("Daily Audit: " + r.title, { body: "Time to take action!" });
+        }
+    }
+
+    function dismissReminder() {
+        document.getElementById('reminderAlert').style.display = 'none';
+        activeAlertId = null;
+    }
+
+    function snoozeReminder(mins) {
+        if (!mins) return;
+        const r = db.reminders.find(rem => rem.id === activeAlertId);
+        if (r) {
+            const now = new Date();
+            now.setMinutes(now.getMinutes() + parseInt(mins));
+            const snoozeTime = now.getHours().toString().padStart(2, '0') + ":" + now.getMinutes().toString().padStart(2, '0');
+            
+            // Create a temporary snooze reminder
+            db.reminders.push({
+                id: Date.now().toString(),
+                title: "[SNOOZE] " + r.title,
+                time: snoozeTime,
+                repeat: 'Once',
+                isActive: true,
+                isTemp: true
+            });
+            save();
+            alert(`Snoozed till ${snoozeTime}`);
+        }
+        dismissReminder();
+        document.getElementById('snoozeTime').value = "";
+    }
+
+    function renderReminders() {
+        const list = document.getElementById('reminderList');
+        list.innerHTML = '';
+        
+        db.reminders.filter(r => !r.isTemp).forEach(r => {
+            const div = document.createElement('div');
+            div.className = 'item-row';
+            div.innerHTML = `
+                <div>
+                    <strong>${r.time}</strong> - ${r.title}
+                    <div class="small">${r.repeat}</div>
+                </div>
+                <div style="display:flex; gap:15px; align-items:center;">
+                    <label class="switch">
+                        <input type="checkbox" ${r.isActive ? 'checked' : ''} onchange="toggleReminder('${r.id}')">
+                        <span class="slider"></span>
+                    </label>
+                    <span onclick="deleteReminder('${r.id}')">🗑️</span>
+                </div>
+            `;
+            list.appendChild(div);
+        });
+
+        // Missed Section
+        const missedArea = document.getElementById('missedRemindersArea');
+        const missedList = document.getElementById('missedList');
+        if (db.missed.length > 0) {
+            missedArea.classList.remove('hidden');
+            missedList.innerHTML = db.missed.map(m => `
+                <div class="item-row">
+                    <span>${m.title} <br><small>${m.time} (${m.date})</small></span>
+                    <button class="btn btn-ghost" style="width:auto; margin:0;" onclick="clearMissed()">Clear</button>
+                </div>
+            `).join('');
+        } else {
+            missedArea.classList.add('hidden');
+        }
+    }
+
+    function openReminderModal() {
+        const content = document.getElementById('modalContent');
+        content.innerHTML = `
+            <h3>Add Reminder</h3>
+            <input type="text" id="remTitle" placeholder="Reminder Title">
+            <input type="time" id="remTime">
+            <select id="remRepeat">
+                <option>Daily</option><option>Weekly</option><option>Once</option>
+            </select>
+            <button class="btn btn-primary" onclick="saveReminder()">Create</button>
+        `;
+        document.getElementById('modalOverlay').style.display = 'flex';
+    }
+
+    function saveReminder() {
+        db.reminders.push({
+            id: Date.now().toString(),
+            title: document.getElementById('remTitle').value,
+            time: document.getElementById('remTime').value,
+            repeat: document.getElementById('remRepeat').value,
+            isActive: true,
+            lastTriggeredDate: ""
+        });
+        save(); closeModal();
+    }
+
+    function toggleReminder(id) {
+        const r = db.reminders.find(rem => rem.id === id);
+        if (r) r.isActive = !r.isActive;
+        save();
+    }
+
+    function deleteReminder(id) {
+        db.reminders = db.reminders.filter(rem => rem.id !== id);
+        save();
+    }
+
+    function clearMissed() { db.missed = []; save(); }
+
+    function requestNotifPermission() {
+        Notification.requestPermission().then(p => {
+            if(p === 'granted') alert("Notifications Enabled!");
+        });
+    }
+
+    // --- CORE TASKS & DASHBOARD (Retained from v1) ---
+    function updateDashboard() {
+        const today = new Date().toLocaleDateString();
+        document.getElementById('dispDate').innerText = new Date().toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+        
+        const tasks = db.tasks.filter(t => t.date === today);
+        const done = tasks.filter(t => t.status === 'Done').length;
+        const score = tasks.length > 0 ? Math.round((done/tasks.length)*100) : 0;
+        document.getElementById('dispScore').innerText = score;
+
+        const active = tasks.find(t => t.status === 'Pending');
+        document.getElementById('activeTask').innerText = active ? active.title : "No active task.";
+
+        let mHtml = '';
+        db.missions.forEach(m => {
+            const mTasks = tasks.filter(t => t.mission === m);
+            const mDone = mTasks.filter(t => t.status === 'Done').length;
+            const prog = mTasks.length > 0 ? (mDone/mTasks.length)*100 : 0;
+            mHtml += `<div class="small">${m}</div><div class="progress-container"><div class="progress-fill" style="width:${prog}%"></div></div>`;
+        });
+        document.getElementById('missionProgress').innerHTML = mHtml;
+    }
+
+    function renderTasks() {
+        const list = document.getElementById('taskList');
+        list.innerHTML = '';
+        const today = new Date().toLocaleDateString();
+        db.tasks.filter(t => t.date === today).forEach(t => {
+            const div = document.createElement('div');
+            div.className = 'item-row';
+            div.innerHTML = `
+                <div style="${t.status === 'Done' ? 'text-decoration:line-through; opacity:0.5' : ''}">
+                    <strong>${t.title}</strong><br><span class="tag">${t.mission}</span>
+                </div>
+                <button class="btn btn-primary" style="width:auto; margin:0;" onclick="toggleTask('${t.id}')">${t.status === 'Done' ? '↩' : '✓'}</button>
+            `;
+            list.appendChild(div);
+        });
+    }
+
+    function toggleTask(id) {
+        const t = db.tasks.find(tk => tk.id === id);
+        if (t) t.status = t.status === 'Done' ? 'Pending' : 'Done';
+        save(); renderTasks();
+    }
+
+    function openTaskModal() {
+        const content = document.getElementById('modalContent');
+        content.innerHTML = `
+            <h3>New Task</h3>
+            <input type="text" id="tkTitle" placeholder="Task Name">
+            <select id="tkMission">${db.missions.map(m => `<option>${m}</option>`).join('')}</select>
+            <button class="btn btn-primary" onclick="saveTask()">Add Task</button>
+        `;
+        document.getElementById('modalOverlay').style.display = 'flex';
+    }
+
+    function saveTask() {
+        db.tasks.push({
+            id: Date.now().toString(),
+            title: document.getElementById('tkTitle').value,
+            mission: document.getElementById('tkMission').value,
+            status: 'Pending',
+            date: new Date().toLocaleDateString()
+        });
+        save(); closeModal(); renderTasks();
+    }
+
+    // --- OTHER FEATURES ---
+    function applyTemplate(type) {
+        const today = new Date().toLocaleDateString();
+        if(type === 'noJob') {
+            const items = ["Health/Exercise", "Study Block 1", "Job Applications", "Learning AI", "Market Survey", "Study Block 2"];
+            items.forEach(it => db.tasks.push({ id: Math.random().toString(), title: it, mission: "Job Search", status: 'Pending', date: today }));
+        }
+        save(); renderTasks();
+    }
+
+    function renderTrackers() {
+        const jobs = document.getElementById('jobList');
+        jobs.innerHTML = db.jobs.map(j => `<div class="small">📍 ${j.comp} - ${j.stat}</div>`).join('');
+        const biz = document.getElementById('bizList');
+        biz.innerHTML = db.biz.map(b => `<div class="small">🏺 ${b.shop} - ${b.rate}/pc</div>`).join('');
+        const ghar = db.finance.filter(f => f.fund === 'Ghar').reduce((a,b) => a + Number(b.amt), 0);
+        const bike = db.finance.filter(f => f.fund === 'Bike').reduce((a,b) => a + Number(b.amt), 0);
+        document.getElementById('fGhar').innerText = `₹${ghar}`;
+        document.getElementById('fBike').innerText = `₹${bike}`;
+    }
+
+    function openJobModal() {
+        const content = document.getElementById('modalContent');
+        content.innerHTML = `<h3>Job App</h3><input id="jc" placeholder="Company"><input id="js" placeholder="Status"><button class="btn btn-primary" onclick="db.jobs.push({comp:jc.value, stat:js.value}); save(); closeModal(); renderTrackers();">Save</button>`;
+        document.getElementById('modalOverlay').style.display = 'flex';
+    }
+
+    function openFinanceModal() {
+        const content = document.getElementById('modalContent');
+        content.innerHTML = `<h3>Finance</h3><input type="number" id="fa" placeholder="Amt"><select id="ff"><option value="Ghar">Ghar</option><option value="Bike">Bike</option></select><button class="btn btn-primary" onclick="db.finance.push({amt:fa.value, fund:ff.value}); save(); closeModal(); renderTrackers();">Save</button>`;
+        document.getElementById('modalOverlay').style.display = 'flex';
+    }
+
+    function submitReview() {
+        db.reviews.push({ date: new Date().toLocaleDateString(), study: document.getElementById('revStudy').value });
+        alert("Daily Audit Saved!");
+        save();
+    }
+
+    function closeModal() { document.getElementById('modalOverlay').style.display = 'none'; }
+    function resetData() { if(confirm("Reset shob data?")) { localStorage.clear(); location.reload(); } }
+    function exportJSON() {
+        const data = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(db));
+        const a = document.createElement('a'); a.href = data; a.download = "audit_v2_backup.json"; a.click();
+    }
+
+    // --- ENGINE INIT ---
+    setInterval(checkReminders, 30000); // Check every 30s
+    updateDashboard();
+
+    // Service Worker for Offline
+    if ('serviceWorker' in navigator) {
+        const sw = `self.addEventListener('fetch', e => e.respondWith(caches.match(e.request).then(r => r || fetch(e.request))));`;
+        const blob = new Blob([sw], {type: 'text/javascript'});
+        navigator.serviceWorker.register(URL.createObjectURL(blob));
+    }
+</script>
+
+</body>
+</html>
